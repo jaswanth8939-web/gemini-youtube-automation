@@ -20,6 +20,7 @@ if hasattr(sys.stdout, "reconfigure"):
 CONTENT_PLAN_FILE = Path("content_plan.json")
 OUTPUT_DIR = Path("output")
 LESSONS_PER_RUN = 1
+GUMROAD_LINK = "https://jaswanth541.gumroad.com/l/itpnqw"
 
 
 def get_content_plan():
@@ -94,18 +95,40 @@ def produce_lesson_videos(lesson):
         thumbnail_title=thumb_hook
     )
 
+    # Mid-roll urgent CTA (inserted around the 2-minute mark so most viewers hear it)
+    mid_cta_slide = {
+        "title": "golden sunrise clouds",
+        "content": "7-Day Midnight Prayer Guide ($5.99)\n\nTap the link in the DESCRIPTION right below this video (or in our Channel Bio) to download it today!"
+    }
+    mid_cta_audio = (
+        "Before we continue praying, do not let today pass without covering your home in daily scripture. "
+        "Right now, you can download our 7-Day Midnight Prayer Guide for just 5 dollars and 99 cents. "
+        "Tap the link in the description right below this video, or in our channel bio, to get your copy today. "
+        "Now, let us continue in prayer."
+    )
+
+    # Outro urgent CTA
     outro_slide = {
         "title": "golden sunrise clouds",
-        "content": "Type AMEN in the comments to claim this blessing today, and subscribe to join our 3AM Watchman prayer family."
+        "content": "AMEN! Type AMEN in the comments & Subscribe.\n\nGet Your 7-Day Midnight Prayer Guide ($5.99) — Tap the Link in the Description Below!"
     }
+    outro_audio = (
+        "Amen. Do not wait until tomorrow to claim God's peace and protection over your family. "
+        "Tap the link in the description right below this video, or in our channel bio, to download your 7-Day Midnight Prayer Guide today. "
+        "Type Amen in the comments to receive this blessing, and subscribe to pray with us every morning. May God bless your household."
+    )
 
-    # Start immediately with the prayer (no robotic welcome intro)
-    all_slides = lesson_content['long_form_slides'] + [outro_slide]
+    # Insert the mid-roll CTA after slide 4 (approx. 1.5 to 2 minutes into the video)
+    raw_slides = lesson_content['long_form_slides']
+    mid_index = min(4, len(raw_slides) // 2)
 
-    slide_scripts = [
-        *[s['content'] for s in lesson_content['long_form_slides']],
-        "Amen. Type Amen in the comments to claim this blessing today, and subscribe to join our 3AM Watchman prayer family every morning. If you want to go deeper in your daily walk, check the pinned comment below for your 7-Day Midnight Prayer Guide. May God bless and protect your household."
-    ]
+    all_slides = raw_slides[:mid_index] + [mid_cta_slide] + raw_slides[mid_index:] + [outro_slide]
+    slide_scripts = (
+        [s['content'] for s in raw_slides[:mid_index]]
+        + [mid_cta_audio]
+        + [s['content'] for s in raw_slides[mid_index:]]
+        + [outro_audio]
+    )
 
     slide_audio_paths = []
     for i, script in enumerate(slide_scripts):
@@ -141,7 +164,10 @@ def produce_lesson_videos(lesson):
         lesson_content.get('short_form_highlight', lesson['title'])
     )
     short_parts = split_text_for_short(raw_short_prayer)
-    short_parts[-1] = f"{short_parts[-1]} Type Amen in the comments, and tap the related video on your screen for the full prayer."
+    short_parts[-1] = (
+        f"{short_parts[-1]} Type Amen in the comments right now, and tap the link in our channel bio "
+        f"for your 7-Day Midnight Prayer Guide today."
+    )
 
     short_slide_dir = OUTPUT_DIR / f"slides_short_{unique_id}"
     short_slide_paths = []
@@ -170,11 +196,11 @@ def produce_lesson_videos(lesson):
     print("\n📤 Uploading to YouTube with Scheduling...")
     hashtags = lesson_content.get("hashtags", "#MorningPrayer #Psalm91 #ChristianPrayer #DailyPrayer #Faith")
 
-    # Clean description (no external links to avoid Browse impression throttling)
     long_desc = (
         f"{lesson['title']}\n\n"
-        f"🙏 Type \"AMEN\" in the comments below to claim this blessing over your home and family today.\n\n"
-        f"📖 Check the pinned comment below for our 7-Day Midnight Prayer Guide.\n"
+        f"📖 Download Your 7-Day Midnight Prayer Guide Today ($5.99):\n"
+        f"{GUMROAD_LINK}\n\n"
+        f"🙏 Type \"AMEN\" in the comments below to claim this blessing over your home and family today.\n"
         f"🔔 Subscribe to join our daily prayer family and never miss your morning and midnight blessings.\n\n"
         f"{hashtags}"
     )
@@ -205,7 +231,9 @@ def produce_lesson_videos(lesson):
         short_title = f"{lesson['title'][:78].rstrip()} 🙏 #Shorts #Prayer"
         short_desc = (
             f"{raw_short_prayer}\n\n"
-            f"🙏 Type \"AMEN\" in the comments and tap the related video on screen for the full prayer.\n\n"
+            f"📖 7-Day Midnight Prayer Guide ($5.99) — Tap the link in our Channel Bio or here:\n"
+            f"{GUMROAD_LINK}\n\n"
+            f"🙏 Type \"AMEN\" in the comments to receive this blessing!\n\n"
             f"{hashtags} #Shorts"
         )
         upload_to_youtube(
