@@ -14,9 +14,13 @@ from src.generator import (
 )
 from src.uploader import upload_to_youtube
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+
 CONTENT_PLAN_FILE = Path("content_plan.json")
 OUTPUT_DIR = Path("output")
 LESSONS_PER_RUN = 1
+
 
 def get_content_plan():
     if not CONTENT_PLAN_FILE.exists():
@@ -51,19 +55,27 @@ def text_to_speech_kokoro(text, output_path):
     print("🎤 Converting script to Kokoro Michael voice...")
     from kokoro_onnx import Kokoro
     import soundfile as sf
-    
+
     kokoro = Kokoro("kokoro-v1.0.onnx", "voices-v1.0.bin")
     wav_path = str(output_path.with_suffix('.wav'))
-    
+
     try:
         samples, sample_rate = kokoro.create(text, voice="am_michael", speed=1.0, lang="en-us")
         sf.write(wav_path, samples, sample_rate)
-        
         print("✅ Speech generated successfully!")
         return Path(wav_path)
     except Exception as e:
         print(f"❌ Failed to generate Kokoro TTS: {e}")
         raise
+
+
+def split_text_for_short(text):
+    """Splits a 25-30s Short prayer into 2 readable slides with a visual scene change."""
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', text.strip()) if s.strip()]
+    if len(sentences) <= 1:
+        return [text.strip()]
+    mid = len(sentences) // 2
+    return [" ".join(sentences[:mid]), " ".join(sentences[mid:])]
 
 
 def produce_lesson_videos(lesson):
@@ -73,23 +85,26 @@ def produce_lesson_videos(lesson):
     unique_id = f"{datetime.datetime.now().strftime('%Y%m%d')}_{chapter_safe}_{part_safe}"
 
     lesson_content = generate_lesson_content(lesson['title'])
+    thumb_hook = lesson_content.get('thumbnail_hook', lesson['title'][:28])
 
     print("\n--- Producing Long-Form Video ---")
-    
     long_thumb_path = generate_visuals(
         output_dir=OUTPUT_DIR,
         video_type='long',
-        thumbnail_title=lesson['title']
+        thumbnail_title=thumb_hook
     )
 
-    intro_slide = {"title": lesson['title'], "content": "Welcome to your daily spiritual guidance."}
-    outro_slide = {"title": "Amen.", "content": "Click the link in the comments for your Daily Prayer Guide.\n#Spirituality #DailyPrayer"}
-    all_slides = [intro_slide] + lesson_content['long_form_slides'] + [outro_slide]
+    outro_slide = {
+        "title": "golden sunrise clouds",
+        "content": "Type AMEN in the comments to claim this blessing today, and subscribe to join our 3AM Watchman prayer family."
+    }
+
+    # Start immediately with the prayer (no robotic welcome intro)
+    all_slides = lesson_content['long_form_slides'] + [outro_slide]
 
     slide_scripts = [
-        f"Welcome. Today’s spiritual message is titled: {lesson['title']}.",
         *[s['content'] for s in lesson_content['long_form_slides']],
-        "Thank you for joining us in prayer today. To unlock your personalized path, click the link in the comments for your daily prayer guide. May you be blessed."
+        "Amen. Type Amen in the comments to claim this blessing today, and subscribe to join our 3AM Watchman prayer family every morning. If you want to go deeper in your daily walk, check the pinned comment below for your 7-Day Midnight Prayer Guide. May God bless and protect your household."
     ]
 
     slide_audio_paths = []
@@ -112,48 +127,65 @@ def produce_lesson_videos(lesson):
 
     long_video_path = OUTPUT_DIR / f"long_video_{unique_id}.mp4"
     print(f"🎥 Creating long-form video at: {long_video_path}")
-    create_video(slide_paths, slide_audio_paths, long_video_path, 'long', thumbnail_path=long_thumb_path)
+    create_video(slide_paths, slide_audio_paths, long_video_path, 'long')
 
     print("\n--- Producing Short Video ---")
     short_thumb_path = generate_visuals(
         output_dir=OUTPUT_DIR,
         video_type='short',
-        thumbnail_title=f"Quick Prayer: {lesson['title']}"
+        thumbnail_title=thumb_hook
     )
-    
-    short_script = (f"{lesson_content['short_form_highlight']}\n\n"
-    f"Link to the full prayer is in the description below.")
-    short_audio_wav_path = OUTPUT_DIR / f"short_audio_{unique_id}.wav"
-    short_audio_path = text_to_speech_kokoro(short_script, short_audio_wav_path)
+
+    raw_short_prayer = lesson_content.get(
+        'short_form_prayer',
+        lesson_content.get('short_form_highlight', lesson['title'])
+    )
+    short_parts = split_text_for_short(raw_short_prayer)
+    short_parts[-1] = f"{short_parts[-1]} Type Amen in the comments, and tap the related video on your screen for the full prayer."
 
     short_slide_dir = OUTPUT_DIR / f"slides_short_{unique_id}"
-    short_slide_content = {
-        "title": "Daily Prayer",
-        "content": f"{lesson_content['short_form_highlight']}\n\n#DailyPrayer #Faith"
-    }
-    short_slide_path = generate_visuals(
-        output_dir=short_slide_dir,
-        video_type='short',
-        slide_content=short_slide_content,
-        slide_number=1,
-        total_slides=1
-    )
+    short_slide_paths = []
+    short_audio_paths = []
+
+    for idx, part_text in enumerate(short_parts):
+        s_audio = text_to_speech_kokoro(
+            part_text,
+            OUTPUT_DIR / f"short_audio_{idx+1}_{unique_id}.wav"
+        )
+        short_audio_paths.append(s_audio)
+
+        s_visual = generate_visuals(
+            output_dir=short_slide_dir,
+            video_type='short',
+            slide_content={"title": "golden sunrise clouds" if idx == 0 else "starry night sky", "content": part_text},
+            slide_number=idx + 1,
+            total_slides=len(short_parts)
+        )
+        short_slide_paths.append(s_visual)
 
     short_video_path = OUTPUT_DIR / f"short_video_{unique_id}.mp4"
     print(f"🎥 Creating short video at: {short_video_path}")
-    create_video([short_slide_path], [short_audio_path], short_video_path, 'short', thumbnail_path=short_thumb_path)
+    create_video(short_slide_paths, short_audio_paths, short_video_path, 'short')
 
     print("\n📤 Uploading to YouTube with Scheduling...")
-    hashtags = lesson_content.get("hashtags", "#Prayer #Spirituality #Faith #Psalm91")
-    long_desc = f"Today's Message: {lesson['title']}\n\n{hashtags}\n\nMay this prayer bring peace and protection into your life."
-    long_tags = "Prayer, Spirituality, Psalm 91, Midnight Prayer, Faith, Blessing, Christian, " + lesson['title'].replace(" ", ", ")
+    hashtags = lesson_content.get("hashtags", "#MorningPrayer #Psalm91 #ChristianPrayer #DailyPrayer #Faith")
 
-    # Calculate exact schedule times (UTC)
+    # Clean description (no external links to avoid Browse impression throttling)
+    long_desc = (
+        f"{lesson['title']}\n\n"
+        f"🙏 Type \"AMEN\" in the comments below to claim this blessing over your home and family today.\n\n"
+        f"📖 Check the pinned comment below for our 7-Day Midnight Prayer Guide.\n"
+        f"🔔 Subscribe to join our daily prayer family and never miss your morning and midnight blessings.\n\n"
+        f"{hashtags}"
+    )
+    long_tags = "Morning Prayer, Christian Prayer, Psalm 91, Psalm 23, Midnight Prayer, Daily Prayer, Faith, Blessing, Jesus, " + lesson['title'].replace(" ", ", ")
+
+    # Calculate exact schedule times (UTC — 09:00 UTC = 4:00 AM EST / 2:30 PM IST)
     now_utc = datetime.datetime.utcnow()
     target_utc = now_utc.replace(hour=9, minute=0, second=0, microsecond=0)
     if target_utc < now_utc:
         target_utc += datetime.timedelta(days=1)
-    
+
     long_publish_at = target_utc.strftime('%Y-%m-%dT%H:%M:%S.000Z')
     short_publish_at = (target_utc + datetime.timedelta(hours=1)).strftime('%Y-%m-%dT%H:%M:%S.000Z')
 
@@ -169,16 +201,18 @@ def produce_lesson_videos(lesson):
     if long_video_id:
         print("⏳ Waiting 30 seconds before uploading the short...")
         time.sleep(30)
-        
-        short_title = f"{lesson['title'][:80].rstrip()} #Shorts #Prayer"
-        short_desc = (f"{lesson_content.get('short_form_highlight', '')}\n\n"
-                      f"Watch the full prayer here: https://www.youtube.com/watch?v={long_video_id}\n\n"
-                      f"{hashtags}")
+
+        short_title = f"{lesson['title'][:78].rstrip()} 🙏 #Shorts #Prayer"
+        short_desc = (
+            f"{raw_short_prayer}\n\n"
+            f"🙏 Type \"AMEN\" in the comments and tap the related video on screen for the full prayer.\n\n"
+            f"{hashtags} #Shorts"
+        )
         upload_to_youtube(
             short_video_path,
             short_title.strip(),
             short_desc,
-            "Prayer,Shorts,Spirituality,Faith",
+            "Shorts,Morning Prayer,Christian Prayer,Psalm 91,Daily Prayer,Faith,Jesus",
             short_thumb_path,
             publish_at=short_publish_at
         )
@@ -237,6 +271,6 @@ def main():
         traceback.print_exc()
         sys.exit(1)
 
+
 if __name__ == "__main__":
     main()
-    
