@@ -27,10 +27,10 @@ if os.name == 'posix':
 
 # Primary model first, followed by reliable fallbacks if Google servers are overloaded
 GEMINI_MODELS = [
-    'gemini-3.8-flash',
-    'gemini-3.6-flash',
     'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite'
+    'gemini-4-hydrogen',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash'
 ]
 
 # Pure nature queries to guarantee no people or crowds appear
@@ -69,15 +69,18 @@ def call_gemini_with_fallback(client, prompt, task_name="Request"):
                 last_error = e
                 print(f"⚠️ {model_name} failed on {task_name} (Attempt {attempt}/2): {e}")
                 if attempt < 2:
-                    print("⏳ Waiting 30 seconds before retrying...")
-                    time.sleep(30)
+                    print("⏳ Waiting 15 seconds before retrying...")
+                    time.sleep(15)
         print(f"🔄 Switching away from {model_name} due to repeated errors...")
     raise last_error
 
 
 def generate_curriculum(previous_titles=None):
     print("🤖 Generating a new Christian prayer curriculum...")
-    client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
+    client = genai.Client(
+        api_key=os.environ["GOOGLE_API_KEY"],
+        http_options={'timeout': 60000}
+    )
     history = ""
     if previous_titles:
         formatted = "\n".join([f"{i+1}. {t}" for i, t in enumerate(previous_titles)])
@@ -93,10 +96,10 @@ def generate_curriculum(previous_titles=None):
     This is mandatory so YouTube suggests the videos to Christian prayer viewers and NOT astrology or New Age channels.
 
     Examples of GREAT titles:
-    - "Psalm 91 Morning Prayer Before 7AM for Protection & Peace"
-    - "Pray This Psalm 23 Prayer to God Before You Start Your Day"
-    - "Powerful Midnight Prayer to Jesus to Break Every Delay & Fear"
-    - "Morning Prayer for God's Provision, Healing & Family Protection"
+- "Psalm 91 Morning Prayer Before 7AM for Protection & Peace"
+- "Pray This Psalm 23 Prayer to God Before You Start Your Day"
+- "Powerful Midnight Prayer to Jesus to Break Every Delay & Fear"
+- "Morning Prayer for God's Provision, Healing & Family Protection"
 
     Respond with ONLY a valid JSON object. The object must contain a key "lessons" which is a list of 20 lesson objects.
     Each lesson object must have these keys: "chapter", "part", "title", "status" (defaulted to "pending"), and "youtube_id" (defaulted to null).
@@ -105,19 +108,22 @@ def generate_curriculum(previous_titles=None):
 
 
 def generate_lesson_content(lesson_title):
-    client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
+    client = genai.Client(
+        api_key=os.environ["GOOGLE_API_KEY"],
+        http_options={'timeout': 60000}
+    )
     prompt = f"""
     Write a warm, deeply comforting Christian prayer script for the video titled: "{lesson_title}".
     Target audience: US/UK Christian viewers aged 55+.
 
     CRITICAL INSTRUCTIONS:
-    1. "thumbnail_hook": EXACTLY 3 to 4 powerful, punchy UPPERCASE words for the thumbnail image (e.g., "PSALM 91 PROTECTION", "PRAY BEFORE 7AM", "GOD'S MORNING PEACE"). Do not exceed 4 words.
-    2. "long_form_slides": A list of exactly 10 to 12 slide objects.
-       - Slide 1 MUST jump STRAIGHT into the prayer immediately (e.g., "Heavenly Father, as I rise this morning, I place my day into Your hands..."). NO "Welcome to today's video" or robotic intro.
-       - Each slide's "content" must be 60 to 85 words so it is warm, unhurried, and easy to read on screen.
-       - Each slide's "title" MUST be a 1-2 word pure nature VIDEO query (e.g., "sunrise", "ocean", "forest", "stars", "waterfall"). NO PEOPLE, NO FACES, NO CHURCHES.
-    3. "short_form_prayer": A complete, heartfelt 3 to 4 sentence standalone Christian prayer (55 to 75 words total, around 25 seconds spoken) that starts immediately with "Heavenly Father..." or "Lord Jesus...". Do NOT just repeat the title.
-    4. "hashtags": A string of 5-7 relevant, space-separated Christian prayer hashtags (e.g., "#MorningPrayer #Psalm91 #ChristianPrayer #DailyPrayer #Faith").
+1. "thumbnail_hook": EXACTLY 3 to 4 powerful, punchy UPPERCASE words for the thumbnail image (e.g., "PSALM 91 PROTECTION", "PRAY BEFORE 7AM", "GOD'S MORNING PEACE"). Do not exceed 4 words.
+2. "long_form_slides": A list of exactly 10 to 12 slide objects.
+  - Slide 1 MUST jump STRAIGHT into the prayer immediately (e.g., "Heavenly Father, as I rise this morning, I place my day into Your hands..."). NO "Welcome to today's video" or robotic intro.
+  - Each slide's "content" must be 60 to 85 words so it is warm, unhurried, and easy to read on screen.
+  - Each slide's "title" MUST be a 1-2 word pure nature VIDEO query (e.g., "sunrise", "ocean", "forest", "stars", "waterfall"). NO PEOPLE, NO FACES, NO CHURCHES.
+3. "short_form_prayer": A complete, heartfelt 3 to 4 sentence standalone Christian prayer (55 to 75 words total, around 25 seconds spoken) that starts immediately with "Heavenly Father..." or "Lord Jesus...". Do NOT just repeat the title.
+4. "hashtags": A string of 5-7 relevant, space-separated Christian prayer hashtags (e.g., "#MorningPrayer #Psalm91 #ChristianPrayer #DailyPrayer #Faith").
 
     Return ONLY valid JSON with keys: "thumbnail_hook", "long_form_slides", "short_form_prayer", "hashtags".
     """
